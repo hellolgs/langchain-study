@@ -2,6 +2,8 @@
 
 每个阶段提交同时包含该阶段代码和对应学习笔记。笔记按真实学习记录回顾整理，说明目标、提问、原因、解决方案、代码、验证及局限；不把回顾整理时间伪装成原始编写时间。
 
+完整规划见 [学习路线](../LANGCHAIN_LEARNING_ROADMAP.md)，实际进度见 [AGENTS.md](../../AGENTS.md)。
+
 ## 本快照包含的学习阶段
 
 | 阶段笔记 | 对应提交 | 状态 |
@@ -10,7 +12,8 @@
 | [L01 基础单轮对话](L01-single-turn.md) | `54286b4` | 已实现 |
 | [L02 内存多轮会话](L02-memory-conversations.md) | `79db726` | 功能验证通过 |
 | [L03 历史查询与类型问题](L03-state-and-history.md) | `b7473d2` | 功能验证通过 |
-| [L04 SQLite 依赖准备](L04-00-sqlite-preparation.md) | `本次提交` | 仅准备，不是本章完成 |
+| [L04 SQLite 依赖准备](L04-00-sqlite-preparation.md) | `9d85730` | 仅准备，不是本章完成 |
+| [学习档案与提交约定](workflow-learning-journal.md) | `本次提交` | 学习支持文档 |
 
 当前下一步：L04 数据库接入与验证。
 

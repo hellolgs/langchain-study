@@ -3,6 +3,8 @@
 从单轮对话开始，跟随每个提交的代码与笔记逐步学习。
 
 - [本阶段学习笔记与索引](docs/learning/README.md)
+- [完整学习路线](docs/LANGCHAIN_LEARNING_ROADMAP.md)
+- [指导规则与当前进度](AGENTS.md)
 
 以下保留 NestJS 脚手架说明。运行前提见阶段笔记。
 
