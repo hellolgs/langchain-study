@@ -66,4 +66,4 @@ return { reply: result.messages.at(-1)?.text ?? '' };
 
 固定提示词不能代替会话记忆；模型重试也不能代替业务错误处理。默认测试只覆盖根路由，不是模型对话的回归测试。
 
-下一步：L02 内存多轮会话（后续阶段），理解 State、Checkpointer 与 thread_id。
+下一步：[L02 内存多轮会话](L02-memory-conversations.md)，理解 State、Checkpointer 与 thread_id。
