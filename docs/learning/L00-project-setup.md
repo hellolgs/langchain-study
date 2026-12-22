@@ -43,4 +43,4 @@ NestFactory 根据 AppModule 组装应用。此时只有默认根路由，启动
 
 自测：Controller 与 Service 分别负责什么？如果要接入模型，为什么适合单独建立一个模型 Service？
 
-下一步：L01 基础单轮对话（后续阶段）。
+下一步：[L01 基础单轮对话](L01-single-turn.md)。
