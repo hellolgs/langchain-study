@@ -8,9 +8,10 @@
 | --- | --- | --- |
 | [项目初始化](L00-project-setup.md) | `26e2c4e` | 基础工程 |
 | [L01 基础单轮对话](L01-single-turn.md) | `54286b4` | 已实现 |
-| [L02 内存多轮会话](L02-memory-conversations.md) | `本次提交` | 功能验证通过 |
+| [L02 内存多轮会话](L02-memory-conversations.md) | `79db726` | 功能验证通过 |
+| [L03 历史查询与类型问题](L03-state-and-history.md) | `本次提交` | 功能验证通过 |
 
-当前下一步：L03 读取状态与历史。
+当前下一步：L04 SQLite 依赖准备。
 
 ## 怎样查看代码与笔记
 

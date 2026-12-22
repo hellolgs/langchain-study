@@ -68,4 +68,4 @@ messages 回答“本轮说了什么”，configurable.thread_id 回答“本次
 
 自测：如果每个请求都新建 MemorySaver 会怎样？为什么不能在启用 checkpointer 后又重复提交整份历史？
 
-下一步：L03 读取状态与会话历史（后续阶段）。
+下一步：[L03 读取状态与会话历史](L03-state-and-history.md)。
