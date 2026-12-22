@@ -1,6 +1,6 @@
 # LangChain JavaScript/TypeScript 官方能力覆盖核验
 
-本文件是学习路线的来源依据，不是完成记录。L01～L03 的已有进度和当前 L04 持久化任务不因增加能力域而改变。详细教学顺序以学习路线及 AGENTS.md 为准。
+本文件是学习路线的来源依据，不是完成记录。新增能力域不会改变实际验收证据；当前进度以 AGENTS.md 为准。L05 学习功能验收通过，下一步为 L06 的流式状态观察，尚未实现流式接口。
 
 ## 核验方法与支持度
 
@@ -9,6 +9,16 @@
 - `/langsmith/` 页面是平台概念或跨语言文档；`vitest-jest` 为 JavaScript 测试入口。平台能力不自动等于本地 SDK 能力，也不要求购买或部署全部平台才能完成核心学习。
 - “核心”表示必须形成理解和可验证的实践；“场景进阶”至少理解用途、限制，并选有代表性的场景实践。无需接入所有模型供应商、向量库或云平台。
 - 这里不提供业务实现，不把 Python-only 教程作为 JavaScript API 依据，不声称联网文档与项目版本完全一致。
+
+## L05 结项与 L06 接续的局部核对
+
+本次重新读取官方总索引、[TypeScript 索引](https://docs.langchain.com/_llms/agent-runtime/build/type-script.txt) 及 JavaScript 的 [自定义中间件](https://docs.langchain.com/oss/javascript/langchain/middleware/custom.md)、[内置中间件](https://docs.langchain.com/oss/javascript/langchain/middleware/built-in.md)、[短期记忆](https://docs.langchain.com/oss/javascript/langchain/short-term-memory.md) 和 [流式概览](https://docs.langchain.com/oss/javascript/langchain/streaming/overview.md)，并与安装的 LangChain 1.6.11、`@langchain/core` 1.5.3 类型和实现核对。此为当前章节相关主题的复核，不声称重新审计了整张能力矩阵。
+
+- `createMiddleware.wrapModelCall` 可观察模型请求并转交 handler；`trimMessages` 可用于临时选取输入，状态影响仍由接入位置和返回值决定。
+- `summarizationMiddleware` 支持 `trigger`、`keep`、`summaryPrompt`；当前版本在 `beforeModel` 返回消息删除及摘要替换的状态更新，摘要为带来源标记的 human 消息。默认 token 计数为字符粗估，不能当作供应商精确分词。
+- `ReactAgent.stream` 的当前类型支持流模式配置和异步迭代；官方区分 `updates`、`messages`、`custom`。L06 第一小步只观察 `updates`，不直接沿用官网可能更新的其他 streaming 接口，也不把该支持视为 HTTP/SSE 已实现。
+
+阶段证据及尚未验收项见 [L05 笔记](learning/L05-context-management.md) 和 [AGENTS.md](../AGENTS.md)。
 
 ## 能力覆盖矩阵
 

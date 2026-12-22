@@ -9,6 +9,10 @@ import { BaseMessage } from '@langchain/core/messages';
 import { SqliteSaver } from '@langchain/langgraph-checkpoint-sqlite';
 import { resolve } from 'node:path';
 
+import {
+  messageMiddleware,
+  messageSummarizationMiddleware,
+} from './langchainMiddleware/message-middleware';
 interface MessageValue {
   messages?: BaseMessage[];
 }
@@ -28,6 +32,10 @@ export class AgentsService implements OnModuleDestroy {
       systemPrompt: _SysMessage,
       tools: [],
       checkpointer: this.checkpointer,
+      middleware: [
+        messageSummarizationMiddleware(this.llmService.getModel()),
+        messageMiddleware,
+      ],
     });
   }
   async sendMessageService(dto: SendMessageDto) {
@@ -50,7 +58,6 @@ export class AgentsService implements OnModuleDestroy {
       },
     );
     const laseMessage = result.messages.at(-1);
-    console.log('[  laseMessage?.text]', laseMessage?.text);
     return {
       reply: laseMessage?.text ?? '',
     };

@@ -14,9 +14,10 @@
 | [L03 历史查询与类型问题](L03-state-and-history.md) | `b7473d2` | 功能验证通过 |
 | [L04 SQLite 依赖准备](L04-00-sqlite-preparation.md) | `9d85730` | 仅准备，不是本章完成 |
 | [学习档案与提交约定](workflow-learning-journal.md) | `80849ba` | 学习支持文档 |
-| [L04 SQLite 会话持久化](L04-sqlite-persistence.md) | `本次提交` | 功能验证通过 |
+| [L04 SQLite 会话持久化](L04-sqlite-persistence.md) | `fc9e6f8` | 功能验证通过 |
+| [L05 上下文观察、裁剪、摘要与预算](L05-context-management.md) | 随本文一起提交的快照 | 学习功能验收通过；裁剪实验当前暂停 |
 
-当前下一步：L05，先观察模型实际输入；本章尚未完成。
+当前下一步：L06，先观察 Agent 的流式状态更新；L06 尚未实现。L05 的真实模型行为依据用户手动反馈，AI 静态检查和假模型验证单独记录，不能据此认定全部能力已熟练掌握。
 
 ## 怎样查看代码与笔记
 
