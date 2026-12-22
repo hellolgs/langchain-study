@@ -1,22 +1,25 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { SendMessageDto } from './dto/send-message.dto';
 import { LlmService } from 'src/llm/llm.service';
 import { createAgent } from 'langchain';
 import { _SysMessage } from './prompts/assistant.prompt';
-import { MemorySaver } from '@langchain/langgraph';
 import { GetMessageState } from './dto/get-state.dto';
 import { BaseMessage } from '@langchain/core/messages';
+
+import { SqliteSaver } from '@langchain/langgraph-checkpoint-sqlite';
+import { resolve } from 'node:path';
 
 interface MessageValue {
   messages?: BaseMessage[];
 }
 
 @Injectable()
-export class AgentsService {
+export class AgentsService implements OnModuleDestroy {
   private readonly agent: ReturnType<AgentsService['createAssistantAgent']>;
-  private readonly checkpointer: MemorySaver;
+  private readonly checkpointer: SqliteSaver;
   constructor(private readonly llmService: LlmService) {
-    this.checkpointer = new MemorySaver();
+    const dbPath = resolve(process.cwd(), 'data', 'langgraph.sqlite');
+    this.checkpointer = SqliteSaver.fromConnString(dbPath);
     this.agent = this.createAssistantAgent();
   }
   private createAssistantAgent() {
@@ -79,5 +82,10 @@ export class AgentsService {
     } catch (error) {
       return `获取状态失败：错误原因问：${JSON.stringify(error)}`;
     }
+  }
+  onModuleDestroy() {
+    // 关闭数据库连接
+    console.log('[ 销毁当前server ]');
+    this.checkpointer.db.close();
   }
 }

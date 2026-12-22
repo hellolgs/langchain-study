@@ -39,4 +39,4 @@ ignoredBuiltDependencies:
 
 不提交实际数据库、日志或凭据。应用从内存切到文件后，原内存状态也不会自动迁移。
 
-下一步：L04 SQLite 会话持久化（后续阶段），完成驱动、状态接入和重启验证。
+下一步：[L04 SQLite 会话持久化](L04-sqlite-persistence.md)，完成驱动、状态接入和重启验证。

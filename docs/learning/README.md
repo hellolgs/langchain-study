@@ -13,9 +13,10 @@
 | [L02 内存多轮会话](L02-memory-conversations.md) | `79db726` | 功能验证通过 |
 | [L03 历史查询与类型问题](L03-state-and-history.md) | `b7473d2` | 功能验证通过 |
 | [L04 SQLite 依赖准备](L04-00-sqlite-preparation.md) | `9d85730` | 仅准备，不是本章完成 |
-| [学习档案与提交约定](workflow-learning-journal.md) | `本次提交` | 学习支持文档 |
+| [学习档案与提交约定](workflow-learning-journal.md) | `80849ba` | 学习支持文档 |
+| [L04 SQLite 会话持久化](L04-sqlite-persistence.md) | `本次提交` | 功能验证通过 |
 
-当前下一步：L04 数据库接入与验证。
+当前下一步：L05，先观察模型实际输入；本章尚未完成。
 
 ## 怎样查看代码与笔记
 
