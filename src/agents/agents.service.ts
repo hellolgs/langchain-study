@@ -90,6 +90,92 @@ export class AgentsService implements OnModuleDestroy {
       return `获取状态失败：错误原因问：${JSON.stringify(error)}`;
     }
   }
+  // updates更新。是监听的agent执行阶段的变更。
+  async observeUpdatesService(dto: SendMessageDto) {
+    for await (const chunk of await this.agent.stream(
+      {
+        messages: [{ role: 'user', content: dto.message }],
+      },
+      {
+        configurable: {
+          thread_id: dto.threadId,
+        },
+        streamMode: 'updates',
+      },
+    )) {
+      const result = Object.entries(chunk);
+      for (let index = 0; index < result.length; index++) {
+        const [key, value] = result[index];
+        console.log('[ key ]', key);
+        if (value && typeof value === 'object' && value.messages) {
+          for (let i = 0; i < value.messages.length; i++) {
+            const element = value.messages[i];
+            console.log('[ type ]', element.type);
+            console.log('[ content ]', element.content);
+          }
+        }
+      }
+    }
+  }
+  async observeMessagesService(dto: SendMessageDto) {
+    const result: string[] = [];
+    for await (const chunk of await this.agent.stream(
+      {
+        messages: [{ role: 'user', content: dto.message }],
+      },
+      {
+        configurable: {
+          thread_id: dto.threadId,
+        },
+        streamMode: 'messages',
+      },
+    )) {
+      // streamMode为messages的时候，返回的chunk和updates返回的结构不同
+      const [messageChunk, metadata] = chunk;
+      if (
+        metadata.langgraph_node === 'model_request' &&
+        messageChunk.type === 'ai' &&
+        typeof messageChunk.content === 'string'
+      ) {
+        result.push(messageChunk.content);
+      }
+      console.log('[ type ]', messageChunk.type);
+      console.log('[ content ]', messageChunk.content);
+      console.log('[ metadata ]', metadata);
+    }
+    return result.join('');
+  }
+  observeMessagesServiceHttp(
+    dto: SendMessageDto,
+    abortController: AbortSignal,
+  ) {
+    return this.agent.stream(
+      {
+        messages: [{ role: 'user', content: dto.message }],
+      },
+      {
+        configurable: {
+          thread_id: dto.threadId,
+        },
+        streamMode: 'messages',
+        signal: abortController,
+      },
+    );
+  }
+  observeMessagesServiceSse(dto: SendMessageDto, abortController: AbortSignal) {
+    return this.agent.stream(
+      {
+        messages: [{ role: 'user', content: dto.message }],
+      },
+      {
+        configurable: {
+          thread_id: dto.threadId,
+        },
+        streamMode: 'messages',
+        signal: abortController,
+      },
+    );
+  }
   onModuleDestroy() {
     // 关闭数据库连接
     console.log('[ 销毁当前server ]');

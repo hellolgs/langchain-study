@@ -1,6 +1,6 @@
 # LangChain JavaScript/TypeScript 官方能力覆盖核验
 
-本文件是学习路线的来源依据，不是完成记录。新增能力域不会改变实际验收证据；当前进度以 AGENTS.md 为准。L05 学习功能验收通过，下一步为 L06 的流式状态观察，尚未实现流式接口。
+本文件是学习路线的来源依据，不是完成记录。新增能力域不会改变实际验收证据；当前进度以 AGENTS.md 为准。L05 学习功能验收通过，L06 流式输出已完成学习功能验收，下一步为 L07 结构化输出。
 
 ## 核验方法与支持度
 
@@ -16,7 +16,7 @@
 
 - `createMiddleware.wrapModelCall` 可观察模型请求并转交 handler；`trimMessages` 可用于临时选取输入，状态影响仍由接入位置和返回值决定。
 - `summarizationMiddleware` 支持 `trigger`、`keep`、`summaryPrompt`；当前版本在 `beforeModel` 返回消息删除及摘要替换的状态更新，摘要为带来源标记的 human 消息。默认 token 计数为字符粗估，不能当作供应商精确分词。
-- `ReactAgent.stream` 的当前类型支持流模式配置和异步迭代；官方区分 `updates`、`messages`、`custom`。L06 第一小步只观察 `updates`，不直接沿用官网可能更新的其他 streaming 接口，也不把该支持视为 HTTP/SSE 已实现。
+- `ReactAgent.stream` 的当前类型支持流模式配置和异步迭代；官方区分 `updates`、`messages`、`custom`。本项目 L06 已实际验证 `updates` 状态更新、`messages` 模型片段、普通 HTTP 分块响应和 NestJS SSE；这些协议实现是项目代码，不等于 LangChain SDK 自动提供 HTTP/SSE。
 
 阶段证据及尚未验收项见 [L05 笔记](learning/L05-context-management.md) 和 [AGENTS.md](../AGENTS.md)。
 

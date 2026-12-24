@@ -85,7 +85,7 @@
 | 模型接入 | `ChatOpenAI`，通过配置提供模型名称、API Key、服务地址；30 秒请求超时，最多重试 2 次 |
 | Agent | LangChain `createAgent`，底层使用 LangGraph；当前 `tools: []` |
 | 人设 | 固定系统提示词，要求中文回复、俏皮幽默，可使用 emoji |
-| 对话接口 | `POST /agents/sendMessage` |
+| 对话接口 | `POST /agents/sendMessage`；流式观察 `POST /agents/stream/updates`、`POST /agents/stream/messages`；普通 HTTP 流 `POST /agents/stream/http`；SSE `POST /agents/stream/sse` |
 | 对话请求 | `message`、`threadId`，均进行必填字符串校验 |
 | 对话响应 | `{ reply }` |
 | 历史查询 | `POST /agents/getMessageState`，请求包含 threadId，返回按顺序排列的消息数组；每条包含 type、content，以及可选 reasoning_content |
@@ -95,11 +95,12 @@
 | 资源关闭 | `AgentsService.onModuleDestroy()` 调用 `checkpointer.db.close()`；`main.ts` 启用 `app.enableShutdownHooks()` |
 | 会话区分 | `invoke` 第二个参数中的 `configurable.thread_id` |
 | 单轮提交 | 每次只提交当前用户消息，由 checkpointer 恢复已有状态 |
+| 流式输出 | `updates` 观察节点状态；`messages` 观察模型片段及 metadata；普通 HTTP 使用 `response.write/end`；SSE 使用 `Observable<MessageEvent>` 和 `token/done/error` 事件；HTTP/SSE 传输路径传入 `AbortSignal` |
 | 输入观察 | 自定义 `messageMiddleware`，在 `beforeModel` 观察状态数量，在 `wrapModelCall` 观察系统提示词及消息；目前为学习日志，包含完整内容 |
 | 上下文摘要 | `summarizationMiddleware` 先执行；`trigger: { tokens: 200 }`、`keep: { messages: 3 }`，复用现有模型和自定义中文摘要提示词；更新最新持久化状态 |
 | 输入预算 | 摘要处理后，以 `countTokensApproximately` 估算系统提示词与全部请求消息；估算量大于 900 时抛错，不执行本轮对话模型 handler；等于 900 时允许 |
 | 裁剪实验 | 已实践 `trimMessages` 仅替换模型请求消息、保留原状态；当前该实验代码已注释，最终运行策略为摘要加总输入预算检查 |
-| 尚未实现 | 流式输出、工具调用、RAG、用户体系、精确 token 预算及生产级上下文治理等 |
+| 尚未实现 | 工具调用、RAG、用户体系、精确 token 预算及生产级上下文治理等；流式接口已完成 L06 学习实现 |
 
 主要文件：
 
@@ -126,7 +127,7 @@
 | L03 | 读取 Agent 状态与会话历史 | 已实现；用户反馈四项行为验证通过；最新源码审查、ESLint 和类型检查通过；核心概念已复述并获得补充纠正 |
 | L04 | 数据库持久化 checkpointer | 功能验收通过；用户反馈重启后先查历史、接续及会话边界均无问题；AI 完成源码、驱动、数据库表结构及静态检查；独立解释和迁移熟练度待确认 |
 | L05 | 上下文管理、消息裁剪与摘要 | 学习功能验收通过；用户验证输入观察、临时裁剪不删历史、摘要状态变化与事实修正、超 900 拦截；AI 源码、静态检查及假模型/内存 SQLite 检查通过。不可逆信息损失经纠正后，独立复述仍待确认 |
-| L06 | 流式输出 | 尚未实现；当前下一步，先观察 Agent 的流式状态更新，不直接开始 HTTP/SSE 改造 |
+| L06 | 流式输出 | 功能验收通过；已验证 Agent 状态更新、模型消息片段、普通 HTTP 流、SSE、错误结束与客户端断连；生产级协议兼容和重连仍待后续章节 |
 
 ### L02 已讨论和验证的内容
 
@@ -150,35 +151,33 @@
 
 这些事项不应一次全部变成当前任务；除非影响正在进行的学习或用户主动要求，否则按后续阶段展开。
 
-## 6. 当前唯一下一步：L06 流式输出——先观察状态更新
+## 6. 当前唯一下一步：L07 结构化输出——先建立可校验的响应契约
 
-**本轮目标**：先使用 `agent.stream` 的 `streamMode: 'updates'` 观察一次 Agent 执行的增量状态事件，区分“分步更新”和最终完整回复；本轮先不实现 HTTP/SSE。
+**本轮目标**：使用 LangChain 的结构化输出能力定义一个小型 schema，让模型结果经过校验后再返回业务对象；先聚焦 schema、解析结果和失败边界，不同时引入工具调用。
 
-**为什么现在学**：L05 已验证恢复历史、摘要与预算检查会在一次调用中先后执行。流式事件能展示工作流如何逐步完成，之后再学习模型文本片段和服务端传输，避免把所有事件当作回答文本。
+**为什么现在学**：L06 已验证文本流和状态流的传输边界。结构化输出可以把“模型生成的文本”进一步变成业务可使用的、经过 schema 校验的数据，为后续工具调用和 RAG 的稳定接口打基础。
 
-**章节范围**：L06 逐步覆盖状态更新、模型文本流、HTTP 传输、正常结束、失败和客户端断连；本轮只做状态更新观察。继续复用 SQLite、thread_id、现有摘要和预算检查，不增加工具。
+**章节范围**：L07 先比较文本回答与结构化结果，核对当前 `createAgent` 版本的 `responseFormat` 支持；实现一个简单对象输出，验证缺字段、类型错误、模型拒绝或供应商不支持时的可观察结果。继续复用 SQLite、thread_id、现有摘要和预算检查。
 
 需要理解：
 
-- `invoke` 等待本次执行结果；`stream` 返回可异步迭代的执行事件，必须消费流，不能把流对象直接当作 `{ reply }`。
-- `updates` 是节点完成后的状态更新；`messages` 是模型消息片段及 metadata。前者不是逐 token 回答，后者也未必只包含面向用户的最终文本。
-- 一次流式提交仍是一轮 Agent 执行；同一条用户消息不能先 `invoke` 再 `stream`，否则会重复执行或追加消息。
-- 摘要模型属于内部调用。后续观察 `messages` 时，要依据节点/来源元数据识别摘要，不将其直接展示为助手最终回答。
-- HTTP/SSE 属于传输层；SDK 支持流式不代表当前 Controller 已向客户端持续推送。
+- 结构化输出 schema（schema）描述业务对象的字段、类型和约束；校验通过后才能把结果当作业务数据使用。
+- `responseFormat` 是 Agent 级别的结构化结果配置；它与把 JSON 文本写进提示词不同，后者没有自动校验契约。
+- 结构化输出失败、模型拒绝和供应商不支持是不同边界，需要分别观察错误来源和应用行为。
+- 结构化结果仍然受模型能力、提示词、上下文预算和供应商支持影响，schema 通过不等于事实正确。
 
 动手范围：
 
-1. 先复述 L05 的两种状态影响及摘要的信息损失，再核对当前安装版 `ReactAgent.stream` 与官方 JavaScript 流式文档。
-2. 在 `src/agents/agents.service.ts` 中研究如何以同一份消息输入、`configurable.thread_id` 和 `streamMode: 'updates'` 完成一次受控观察；默认由学习者实现，不直接修改业务代码。
-3. 使用 `for await...of` 消费事件，记录节点名称、更新中的消息角色与短内容，确认事件结构，不假设每个事件都有完整 messages 或最终 reply。
-4. 完整消费后使用已有 `getMessageState` 核对同一线程的最终状态，并对比一次未触发摘要和一次触发摘要的执行过程。用户自行运行真实模型，AI 不默认调用付费接口。
+1. 先阅读当前版本 `createAgent` 的 `responseFormat` 类型和官方 JavaScript 结构化输出文档，确认可用策略。
+2. 在 `src/agents/agents.service.ts` 中设计一个合成业务对象，例如名称、日期或分类字段；由学习者定义 schema 并接入 Agent，不直接替用户写完整业务实现。
+3. 使用同一个 `thread_id` 做一次正常请求，观察返回值中结构化结果的位置，并确认历史状态与普通消息的关系。
+4. 分别验证缺字段/类型错误、模型拒绝或当前供应商不支持中的代表性边界，记录实际发生的错误，不把未执行的场景写成通过。
 
 本轮完成标准：
 
-- 能提供一轮实际状态事件，指出哪个更新对应对话模型回复，以及摘要是否触发；不预设具体节点总数。
-- 同一条用户消息只执行一次，完整消费后状态合理，不因观察而额外追加用户消息。
-- 能解释为何 `updates` 事件不能直接逐项当作客户端回答；区分 SDK 流与 HTTP 持续推送。
-- 相关类型检查和 ESLint 无新增错误；只读观察或消费流不算 L06 整章通过。下一小步再学习模型文本片段，然后逐步做传输、错误及断连验收。
+- 正常请求返回可访问的结构化对象，并能解释 schema、模型返回和应用边界之间的关系。
+- 至少一个代表性失败场景有明确错误或拒绝结果；不把 JSON 文本解析成功当作 schema 校验通过。
+- 相关类型检查和 ESLint 无新增错误；真实模型行为由用户手动验证，AI 只记录实际执行过的检查。
 
 ## 7. 后续能力路线
 
@@ -201,7 +200,7 @@
 - 核心能力需要实践；多模态、沙箱等需在支持条件下做代表性进阶任务；特定云平台或所有供应商的逐一接入不作为必修门槛。
 - 官方依据见 [覆盖核验](docs/langchain-official-coverage.md)。开始新阶段、升级依赖、用户指出缺项及综合验收前，重新核对官方 TypeScript 索引与当前包类型，给新增核心主题安排章节和验收。
 - 具体方法、包名与参数先核对版本，明确当前库、供应商和平台的支持范围；不把最新官网能力直接认定为当前项目已经支持。
-- 当前唯一下一步以第 6 节为准；当前 L05 学习功能验收通过后转入 L06，新增高阶规划不会重置实际进度，未验收的熟练度仍保留在档案中。
+- 当前唯一下一步以第 6 节为准；当前 L06 学习功能验收通过后转入 L07，新增高阶规划不会重置实际进度，未验收的熟练度仍保留在档案中。
 
 ## 8. 每完成一个知识点，怎样更新本文件
 
@@ -341,6 +340,18 @@
 - 遇到的问题及原因：混淆 NestJS 与 LangChain 中间件；摘要提示词最初缺少 `{messages}`，模型无法取得待摘要历史；总预算重复扣系统提示词导致过早拒绝，用户已修正为统一总输入口径；误以为状态中找不到被摘要原文异常，后明确这是内置摘要更新状态的预期；初始 `messages: 7` 的第四轮预期不适用于最终 `tokens: 200`。
 - 尚未解决的问题：见第 5 节本章边界，尤其粗估 token、完整内容日志、摘要失败与不可逆损失、摘要调用不受后置预算拦截及历史检查点清理。`tools: []`，没有验证工具消息裁剪；不因此提前添加工具。HTTP 预算错误状态码、失败后恢复及真实模型的精确 token 上限未验收。
 - 下一步及推荐理由：L06，先观察 `agent.stream` 的 `updates` 事件，建立分步状态与最终回复的区别，再逐步学习文本片段及 HTTP 传输。官方流式入口与当前安装类型已核对；L06 尚未实现或验证。
+
+### L06 完成：流式状态、模型片段、HTTP 流与 SSE
+
+- 知识点编号与名称：L06 流式输出；功能验收通过，不能据此宣称已具备生产级重连、协议兼容或前端恢复能力。
+- 本次实现：在 `src/agents/agents.service.ts` 中增加 `updates`、`messages` 观察入口，并向 `messages` 流传递 `AbortSignal`；在 `src/agents/agents.controller.ts` 中增加普通 HTTP 分块接口和 NestJS `@Sse` POST 接口。普通 HTTP 流使用 `response.write/end`；SSE 使用 `Observable<MessageEvent>`、`token/done/error` 事件和 teardown，客户端断连时中止 Agent 流。
+- 涉及文件：`src/agents/agents.service.ts`、`src/agents/agents.controller.ts`，以及 [L06 阶段笔记](docs/learning/L06-streaming.md)、学习索引和本档案；未新增依赖。
+- 验证方式与执行者：用户实际观察 `streamMode: 'updates'` 的中间件和模型节点更新、`streamMode: 'messages'` 的消息片段及 metadata；完整消费后用同一 `threadId` 查询，确认只增加一轮 human 和一条完整 ai。用户用 `curl -N` 验证普通 HTTP 分块响应和 SSE token/done 事件，用 Apifox 验证分条展示并使用 `$.content` 合并；用户验证错误结束、curl 客户端断连后取消 thread 只有 human 消息且新请求不受影响。AI 审查最新源码并运行 TypeScript、相关 ESLint，以及本地假流断连检查；AI 未调用真实付费模型。
+- 验证结果与证据：`pnpm exec tsc --noEmit --incremental false` 和 `pnpm exec eslint src/agents/agents.controller.ts src/agents/agents.service.ts` 通过。`updates` 与 `messages` 的事件结构已按当前安装版本核对；断连检查曾复现取消后继续写入的问题，补充 `return`、Observable teardown 和 `AbortSignal` 后本地假流不再向关闭响应写入。用户确认 L06 验证通过。
+- 用户能否解释关键机制：已确认基础区别。用户能够说明 `updates` 是 Agent 状态更新、`messages` 是模型消息片段，能从 metadata 识别 `model_request`，并区分普通 HTTP 流、SSE 与 OpenAI 兼容格式。生产级协议重连、事件回放和多模态内容块仍待后续检验。
+- 遇到的问题及原因：曾把 `streamMode` 放入 `configurable`；把 `messages` 二元组用 `Object.entries` 解析；普通 HTTP `async generator` 不能自动变成持续响应；错误处理范围最初未覆盖整个异步迭代；客户端断连后调用 `abort()` 但没有立即退出写入；一次在 Nest 终端按 `Ctrl+C` 关闭 SQLite，导致在途 checkpoint 写入报数据库连接关闭。上述问题均已在指导中修正或区分。
+- 尚未解决的问题：自定义 SSE 事件没有 OpenAI Chat Completions 兼容端点；没有事件 ID、重连、断点恢复、历史片段补发或生产级错误脱敏；普通 HTTP 与 SSE 的片段筛选逻辑有重复；同线程并发、用户归属和 SQLite 生产部署边界仍保留在后续章节。
+- 下一步及推荐理由：L07 结构化输出。流式传输已经验证，下一步应学习用 schema/`responseFormat` 把模型结果变成可校验的业务对象，并区分解析失败、模型拒绝和供应商不支持。
 
 ## 10. 给新会话的启动提示
 
