@@ -87,7 +87,9 @@
 | 人设 | 固定系统提示词，要求中文回复、俏皮幽默，可使用 emoji |
 | 对话接口 | `POST /agents/sendMessage`；流式观察 `POST /agents/stream/updates`、`POST /agents/stream/messages`；普通 HTTP 流 `POST /agents/stream/http`；SSE `POST /agents/stream/sse` |
 | 对话请求 | `message`、`threadId`，均进行必填字符串校验 |
-| 对话响应 | `{ reply }` |
+| 对话响应 | 返回完整结构化对象 `{ title, category, confidence, answer }`；不再返回 `{ reply }` |
+| 结构化输出 | Zod schema 配合 `providerStrategy(schema_1)`；当前 DeepSeek 兼容接口正常输出由用户手动验证；`structuredResponse` 不进入 checkpoint |
+| 拒绝识别 | 已接入 `modelRefusalMiddleware()`，识别标准 refusal 内容块；真实 DeepSeek 拒绝尚未验证 |
 | 历史查询 | `POST /agents/getMessageState`，请求包含 threadId，返回按顺序排列的消息数组；每条包含 type、content，以及可选 reasoning_content |
 | 历史查询实现 | `agent.graph.getState`；为空时返回 `[]`；使用 BaseMessage 类型描述消息，仅为 AI 消息返回字符串类型的推理文本 |
 | 多轮状态 | `SqliteSaver`，在 Service 中创建并复用，传入 `createAgent.checkpointer` |
@@ -100,7 +102,7 @@
 | 上下文摘要 | `summarizationMiddleware` 先执行；`trigger: { tokens: 200 }`、`keep: { messages: 3 }`，复用现有模型和自定义中文摘要提示词；更新最新持久化状态 |
 | 输入预算 | 摘要处理后，以 `countTokensApproximately` 估算系统提示词与全部请求消息；估算量大于 900 时抛错，不执行本轮对话模型 handler；等于 900 时允许 |
 | 裁剪实验 | 已实践 `trimMessages` 仅替换模型请求消息、保留原状态；当前该实验代码已注释，最终运行策略为摘要加总输入预算检查 |
-| 尚未实现 | 工具调用、RAG、用户体系、精确 token 预算及生产级上下文治理等；流式接口已完成 L06 学习实现 |
+| 尚未实现 | 业务工具调用、RAG、用户体系、精确 token 预算及生产级上下文治理等；L07 已实践内部结构化提取工具，不等于已实现 L08 业务工具 |
 
 主要文件：
 
@@ -116,7 +118,7 @@
 - `package.json`、`pnpm-lock.yaml`：依赖范围与实际版本信息。
 - `pnpm-workspace.yaml`：通过 `onlyBuiltDependencies` 允许 `better-sqlite3` 构建原生模块。
 
-当前依赖声明：`langchain ^1.6.11`、`@langchain/langgraph ^1.8.1`、`@langchain/core ^1.5.3`、`@langchain/openai ^1.8.7`、`@langchain/langgraph-checkpoint-sqlite ^1.1.1`；开发依赖包括 `@types/better-sqlite3 ^9.6.0`。这些是声明范围，不代表实际安装版本永远不变。
+当前依赖声明：`langchain ^1.6.11`、`@langchain/langgraph ^1.8.1`、`@langchain/core ^1.5.3`、`@langchain/openai ^1.8.7`、`@langchain/langgraph-checkpoint-sqlite ^1.1.1`、`zod ^4.6.7`；开发依赖包括 `@types/better-sqlite3 ^9.6.0`。这些是声明范围，不代表实际安装版本永远不变。
 
 ## 5. 当前进度
 
@@ -128,6 +130,7 @@
 | L04 | 数据库持久化 checkpointer | 功能验收通过；用户反馈重启后先查历史、接续及会话边界均无问题；AI 完成源码、驱动、数据库表结构及静态检查；独立解释和迁移熟练度待确认 |
 | L05 | 上下文管理、消息裁剪与摘要 | 学习功能验收通过；用户验证输入观察、临时裁剪不删历史、摘要状态变化与事实修正、超 900 拦截；AI 源码、静态检查及假模型/内存 SQLite 检查通过。不可逆信息损失经纠正后，独立复述仍待确认 |
 | L06 | 流式输出 | 功能验收通过；已验证 Agent 状态更新、模型消息片段、普通 HTTP 流、SSE、错误结束与客户端断连；生产级协议兼容和重连仍待后续章节 |
+| L07 | 结构化输出 | 学习功能验收通过；用户验证正常输出、Fake 模型类型错误与重试、当前 DeepSeek 接口 providerStrategy 成功；AI 源码与静态检查通过。拒绝中间件已接入，真实拒绝未验证；独立迁移待检验 |
 
 ### L02 已讨论和验证的内容
 
@@ -146,38 +149,33 @@
 - 摘要会额外调用模型、可能丢失或误写信息；当前 900 检查发生在摘要之后，只拦截本轮对话模型 handler。摘要调用可能已经产生费用、更新状态；失败时不保证回滚用户输入或摘要。摘要失败后的恢复、反复摘要准确性与独立原文归档尚未验收；当前库还可能将摘要调用异常转为错误文本，不能把得到字符串当作摘要成功。
 - 同一线程的并发请求尚无应用层串行化措施。
 - 当前没有用户与会话归属校验；thread_id 本身不是授权凭证。
-- 参数尚未限制纯空白内容和长度；Service 已移除原完整回复日志，但中间件仍打印完整系统提示词和消息。日志标签 `humanToken`、预算异常的“剩余”措辞及“最后一条消息”注释与当前总输入检查不一致，`laseMessage` 拼写仍保留；这些是后续维护项，不扩大本章业务修改范围。
+- 参数尚未限制纯空白内容和长度；L07 Service 新增完整 result 学习日志，中间件仍打印完整系统提示词和消息。日志标签 `humanToken`、预算异常的“剩余”措辞及“最后一条消息”注释与当前总输入检查不一致，`laseMessage` 拼写仍保留；这些是后续维护项，不扩大本章业务修改范围。
 - `src/main.ts` 的 `bootstrap()` Promise 存在一项原有 ESLint 警告；关闭钩子注释仍将 `app.close()` 误写为 `app.clone()`，实际执行的 `app.enableShutdownHooks()` 正确。均不阻塞 L04 功能验收，尚未修改。
+- L07 当前 providerStrategy 成功只证明用户所用模型/接口的正常请求可用，不证明所有 DeepSeek 接口或严格约束均由供应商强制执行；LangChain 仍进行本地 schema 校验。真实 refusal、供应商不支持场景、错误到 HTTP 的映射均未验收。`describe` 是说明而非校验约束；当前 title/answer 允许空字符串，confidence 为模型自报数值而非准确率。
+- L06 流式入口复用同一个 Agent，现会生成结构化 JSON 文本片段；尚未验收结构化流到前端展示和最终校验协议，不沿用 L06 的自然语言流验证结论。临时 `scripts/` 按用户要求排除本章验收和提交。
 
 这些事项不应一次全部变成当前任务；除非影响正在进行的学习或用户主动要求，否则按后续阶段展开。
 
-## 6. 当前唯一下一步：L07 结构化输出——先建立可校验的响应契约
+## 6. 当前唯一下一步：L08 工具与 Agent 循环——先定义一个只读查询工具
 
-**本轮目标**：使用 LangChain 的结构化输出能力定义一个小型 schema，让模型结果经过校验后再返回业务对象；先聚焦 schema、解析结果和失败边界，不同时引入工具调用。
+**本轮目标**：由学习者使用 `tool()` 定义一个查询合成订单状态的工具，先直接调用工具，验证参数 schema 和返回值；接入 Agent 放在下一小步。
 
-**为什么现在学**：L06 已验证文本流和状态流的传输边界。结构化输出可以把“模型生成的文本”进一步变成业务可使用的、经过 schema 校验的数据，为后续工具调用和 RAG 的稳定接口打基础。
-
-**章节范围**：L07 先比较文本回答与结构化结果，核对当前 `createAgent` 版本的 `responseFormat` 支持；实现一个简单对象输出，验证缺字段、类型错误、模型拒绝或供应商不支持时的可观察结果。继续复用 SQLite、thread_id、现有摘要和预算检查。
+**为什么现在学**：L07 学过最终输出 schema，也观察过内部 extract 工具；L08 把 schema 用在工具输入上，明确“模型提出调用、应用代码执行”的边界。
 
 需要理解：
 
-- 结构化输出 schema（schema）描述业务对象的字段、类型和约束；校验通过后才能把结果当作业务数据使用。
-- `responseFormat` 是 Agent 级别的结构化结果配置；它与把 JSON 文本写进提示词不同，后者没有自动校验契约。
-- 结构化输出失败、模型拒绝和供应商不支持是不同边界，需要分别观察错误来源和应用行为。
-- 结构化结果仍然受模型能力、提示词、上下文预算和供应商支持影响，schema 通过不等于事实正确。
+- `tool(执行函数, { name, description, schema })` 把函数包装成模型可发现的工具；name/description 用于选择，schema 描述输入参数。
+- 工具参数由模型生成，执行代码运行在应用进程；工具 schema 与 responseFormat 的最终输出 schema 职责不同。
+- 工具返回数据后，Agent 可以再次调用模型形成最终回答；这称为 Agent 循环。L07 原生输出成功不代表已验证“业务工具加原生结构化输出”的兼容性。
 
 动手范围：
 
-1. 先阅读当前版本 `createAgent` 的 `responseFormat` 类型和官方 JavaScript 结构化输出文档，确认可用策略。
-2. 在 `src/agents/agents.service.ts` 中设计一个合成业务对象，例如名称、日期或分类字段；由学习者定义 schema 并接入 Agent，不直接替用户写完整业务实现。
-3. 使用同一个 `thread_id` 做一次正常请求，观察返回值中结构化结果的位置，并确认历史状态与普通消息的关系。
-4. 分别验证缺字段/类型错误、模型拒绝或当前供应商不支持中的代表性边界，记录实际发生的错误，不把未执行的场景写成通过。
+1. 新建 `src/agents/tools/order-status.tool.ts`，定义 `get_order_status`；只接收必填非空字符串 `orderId`。
+2. 使用内置合成数据：`DEMO-001` 为已发货、`DEMO-002` 为待付款；未知编号返回明确的未找到结果。先不访问数据库或外部 API。
+3. 导出工具，通过工具自己的 `invoke({ orderId })` 分别观察已知、未知、类型错误的结果；不修改现有 Agent 的 `tools: []`。
+4. 工具单独可用后，再接入 `createAgent.tools`，观察调用参数、工具结果与最终回答；随后验证空结果和工具失败，不能只凭回答像正确就认定工具执行。
 
-本轮完成标准：
-
-- 正常请求返回可访问的结构化对象，并能解释 schema、模型返回和应用边界之间的关系。
-- 至少一个代表性失败场景有明确错误或拒绝结果；不把 JSON 文本解析成功当作 schema 校验通过。
-- 相关类型检查和 ESLint 无新增错误；真实模型行为由用户手动验证，AI 只记录实际执行过的检查。
+第一小步完成标准：已知编号得到对应状态，未知编号得到未找到；数字 orderId 被输入校验拒绝；可解释 name、description、schema 和执行函数各自的职责。全章后续还需 Agent 真实调用、调用 ID 对应关系、失败边界及模型兼容性验证。
 
 ## 7. 后续能力路线
 
@@ -200,7 +198,7 @@
 - 核心能力需要实践；多模态、沙箱等需在支持条件下做代表性进阶任务；特定云平台或所有供应商的逐一接入不作为必修门槛。
 - 官方依据见 [覆盖核验](docs/langchain-official-coverage.md)。开始新阶段、升级依赖、用户指出缺项及综合验收前，重新核对官方 TypeScript 索引与当前包类型，给新增核心主题安排章节和验收。
 - 具体方法、包名与参数先核对版本，明确当前库、供应商和平台的支持范围；不把最新官网能力直接认定为当前项目已经支持。
-- 当前唯一下一步以第 6 节为准；当前 L06 学习功能验收通过后转入 L07，新增高阶规划不会重置实际进度，未验收的熟练度仍保留在档案中。
+- 当前唯一下一步以第 6 节为准；当前 L07 学习功能验收通过后转入 L08，新增高阶规划不会重置实际进度，未验收的熟练度仍保留在档案中。
 
 ## 8. 每完成一个知识点，怎样更新本文件
 
@@ -352,6 +350,18 @@
 - 遇到的问题及原因：曾把 `streamMode` 放入 `configurable`；把 `messages` 二元组用 `Object.entries` 解析；普通 HTTP `async generator` 不能自动变成持续响应；错误处理范围最初未覆盖整个异步迭代；客户端断连后调用 `abort()` 但没有立即退出写入；一次在 Nest 终端按 `Ctrl+C` 关闭 SQLite，导致在途 checkpoint 写入报数据库连接关闭。上述问题均已在指导中修正或区分。
 - 尚未解决的问题：自定义 SSE 事件没有 OpenAI Chat Completions 兼容端点；没有事件 ID、重连、断点恢复、历史片段补发或生产级错误脱敏；普通 HTTP 与 SSE 的片段筛选逻辑有重复；同线程并发、用户归属和 SQLite 生产部署边界仍保留在后续章节。
 - 下一步及推荐理由：L07 结构化输出。流式传输已经验证，下一步应学习用 schema/`responseFormat` 把模型结果变成可校验的业务对象，并区分解析失败、模型拒绝和供应商不支持。
+
+### L07 完成：响应 schema、策略、校验与拒绝边界
+
+- 知识点编号与名称：L07 结构化输出；学习功能验收通过，不等于全部供应商、拒绝和结构化流行为已验证。
+- 本次实现：用户安装 Zod，定义 title/category/confidence/answer 四字段 schema；先实践 toolStrategy 和 handleError，再将业务 Agent 改为 providerStrategy，接入 modelRefusalMiddleware；接口返回完整 structuredResponse。SQLite、thread_id、摘要及预算沿用原实现。
+- 涉及文件：`src/agents/agents.service.ts`、`package.json`、`pnpm-lock.yaml`、本档案、路线、来源核验、[L07 笔记](docs/learning/L07-structured-output.md)、准备研究笔记和学习索引；用户明确临时 scripts 不作为验收阻塞，本次不提交 scripts，也不混入编辑器设置。
+- 验证方式与执行者：用户提供内部工具消息历史和 StructuredOutputParsingError 原始终端错误，并反馈先错误后正确的 Fake 模型重试成功、当前 DeepSeek 接口 providerStrategy 正常返回。AI 审查最终源码，执行 `pnpm exec tsc --noEmit --incremental false` 与 `pnpm exec eslint src/agents/agents.service.ts src/agents/agents.controller.ts`，均通过；本轮没有请求真实付费模型。
+- 验证结果与证据：confidence 字符串被数字约束拒绝；handleError:false 抛错、true 重新生成后成功。准备阶段 AI 本地 MemorySaver 合成检查确认 invoke 有 structuredResponse 而 getState 无该字段。真实供应商成功依据用户反馈，不推广为所有 DeepSeek 接口支持严格约束。
+- 用户能否解释关键机制：基础部分已确认。用户能复述 responseFormat 与 HTTP 返回字段的关系，并指出 extract 是内部工具；把 structuredResponse 当“处理过程”、把历史仅当 human/ai 的表述已纠正，用户反馈理解。refusal 仅识别标准块的概念已讲解，独立复述与迁移仍待检验。
+- 遇到的问题及原因：schema 最初无 answer 导致正常回复变成结构化确认文本；用户补充 answer 并改为读取结构化结果。Fake 模型被切换成 providerStrategy 后返回 undefined；AI 最初错误建议增加 structuredResponse 属性，随后通过实现核对纠正：Agent 原生路径绑定请求选项并解析 AI 消息文本，不调用 Fake 模型的 withStructuredOutput。此前“结构化必然额外调用一次模型”的说法也不准确，次数取决于工具循环、重试和摘要。
+- 尚未解决的问题：真实拒绝、供应商能力不足、失败后 HTTP 映射、结构化流、精确预算及独立迁移未验收；完整 result 日志、空字符串约束和描述笔误作为维护边界保留，不替学习者改业务代码。
+- 下一步及推荐理由：L08，先定义和直接验证一个只读合成订单查询工具，再接入 Agent；用已学 schema 区分工具输入契约与最终输出契约。
 
 ## 10. 给新会话的启动提示
 

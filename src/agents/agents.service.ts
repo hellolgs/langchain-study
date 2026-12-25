@@ -1,7 +1,11 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { SendMessageDto } from './dto/send-message.dto';
 import { LlmService } from 'src/llm/llm.service';
-import { createAgent } from 'langchain';
+import {
+  createAgent,
+  modelRefusalMiddleware,
+  providerStrategy,
+} from 'langchain';
 import { _SysMessage } from './prompts/assistant.prompt';
 import { GetMessageState } from './dto/get-state.dto';
 import { BaseMessage } from '@langchain/core/messages';
@@ -13,10 +17,16 @@ import {
   messageMiddleware,
   messageSummarizationMiddleware,
 } from './langchainMiddleware/message-middleware';
+import z from 'zod';
 interface MessageValue {
   messages?: BaseMessage[];
 }
-
+const schema_1 = z.object({
+  title: z.string().describe('这是一个标题'),
+  category: z.enum(['解释', '排错', '闲聊']).describe('一个对话类型的枚举'),
+  confidence: z.number().max(1).min(0).describe('0-1之间的数字'),
+  answer: z.string().describe('给用户开到的完整的回答'),
+});
 @Injectable()
 export class AgentsService implements OnModuleDestroy {
   private readonly agent: ReturnType<AgentsService['createAssistantAgent']>;
@@ -32,9 +42,11 @@ export class AgentsService implements OnModuleDestroy {
       systemPrompt: _SysMessage,
       tools: [],
       checkpointer: this.checkpointer,
+      responseFormat: providerStrategy(schema_1),
       middleware: [
         messageSummarizationMiddleware(this.llmService.getModel()),
         messageMiddleware,
+        modelRefusalMiddleware(),
       ],
     });
   }
@@ -57,9 +69,10 @@ export class AgentsService implements OnModuleDestroy {
         },
       },
     );
-    const laseMessage = result.messages.at(-1);
+    // const laseMessage = result.messages.at(-1);
+    console.log('[ result ]', result);
     return {
-      reply: laseMessage?.text ?? '',
+      ...result.structuredResponse,
     };
   }
   async getMessageState(dto: GetMessageState) {

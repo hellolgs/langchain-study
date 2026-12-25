@@ -1,6 +1,6 @@
 # LangChain JavaScript/TypeScript 官方能力覆盖核验
 
-本文件是学习路线的来源依据，不是完成记录。新增能力域不会改变实际验收证据；当前进度以 AGENTS.md 为准。L05 学习功能验收通过，L06 流式输出已完成学习功能验收，下一步为 L07 结构化输出。
+本文件是学习路线的来源依据，不是完成记录。新增能力域不会改变实际验收证据；当前进度以 AGENTS.md 为准。L01～L07 学习功能证据见档案，当前下一步为 L08 业务工具。L07 真实拒绝与结构化流未验收。
 
 ## 核验方法与支持度
 
@@ -19,6 +19,12 @@
 - `ReactAgent.stream` 的当前类型支持流模式配置和异步迭代；官方区分 `updates`、`messages`、`custom`。本项目 L06 已实际验证 `updates` 状态更新、`messages` 模型片段、普通 HTTP 分块响应和 NestJS SSE；这些协议实现是项目代码，不等于 LangChain SDK 自动提供 HTTP/SSE。
 
 阶段证据及尚未验收项见 [L05 笔记](learning/L05-context-management.md) 和 [AGENTS.md](../AGENTS.md)。
+
+## L07 结项与 L08 接续的局部核对
+
+L07 的安装类型与实现、官方结构化输出和 refusal 说明见 [准备核对](learning/L07-00-structured-output-research.md)，最终代码、用户手动证据和 AI 检查见 [L07 笔记](learning/L07-structured-output.md)。当前用户反馈 DeepSeek 兼容接口 providerStrategy 正常返回，不能据此证明所有供应商约束或接口均支持。
+
+接续 L08 已读取官方 JavaScript [Tools](https://docs.langchain.com/oss/javascript/langchain/tools.md)，并核对 `@langchain/core@1.5.3` 的 `tools/index.d.ts`：`tool(func, { name, description, schema })` 支持 Zod v4 对象参数并返回可 invoke 的工具。先直接验证只读工具，随后再验证 Agent 选择与执行；providerStrategy 与普通工具同时使用仍需当前接口支持。没有请求真实模型或实现 L08 业务功能。
 
 ## 能力覆盖矩阵
 
