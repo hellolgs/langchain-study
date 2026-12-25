@@ -83,7 +83,7 @@
 | --- | --- |
 | 开发语言与框架 | TypeScript、NestJS |
 | 模型接入 | `ChatOpenAI`，通过配置提供模型名称、API Key、服务地址；30 秒请求超时，最多重试 2 次 |
-| Agent | LangChain `createAgent`，底层使用 LangGraph；当前 `tools: []` |
+| Agent | LangChain `createAgent`，底层使用 LangGraph；已接入只读 `get_order_status` 工具 |
 | 人设 | 固定系统提示词，要求中文回复、俏皮幽默，可使用 emoji |
 | 对话接口 | `POST /agents/sendMessage`；流式观察 `POST /agents/stream/updates`、`POST /agents/stream/messages`；普通 HTTP 流 `POST /agents/stream/http`；SSE `POST /agents/stream/sse` |
 | 对话请求 | `message`、`threadId`，均进行必填字符串校验 |
@@ -102,7 +102,7 @@
 | 上下文摘要 | `summarizationMiddleware` 先执行；`trigger: { tokens: 200 }`、`keep: { messages: 3 }`，复用现有模型和自定义中文摘要提示词；更新最新持久化状态 |
 | 输入预算 | 摘要处理后，以 `countTokensApproximately` 估算系统提示词与全部请求消息；估算量大于 900 时抛错，不执行本轮对话模型 handler；等于 900 时允许 |
 | 裁剪实验 | 已实践 `trimMessages` 仅替换模型请求消息、保留原状态；当前该实验代码已注释，最终运行策略为摘要加总输入预算检查 |
-| 尚未实现 | 业务工具调用、RAG、用户体系、精确 token 预算及生产级上下文治理等；L07 已实践内部结构化提取工具，不等于已实现 L08 业务工具 |
+| 尚未实现 | RAG、用户体系、精确 token 预算及生产级上下文治理等；L08 已完成一个合成只读工具，尚未接入真实业务数据或授权边界 |
 
 主要文件：
 
@@ -113,6 +113,7 @@
 - `src/agents/prompts/assistant.prompt.ts`：系统提示词。
 - `src/agents/langchainMiddleware/message-middleware.ts`：输入观察、摘要工厂与总输入预算检查；包含已暂停的裁剪实验。
 - `src/agents/prompts/summary.prompt.ts`：中文摘要规则及 `{messages}` 历史占位符。
+- `src/agents/tools/order-status.tool.ts`：L08 合成订单状态查询工具及输入 schema。
 - `src/llm/llm.service.ts`：模型创建与配置。
 - `src/main.ts`：应用启动与全局参数校验。
 - `package.json`、`pnpm-lock.yaml`：依赖范围与实际版本信息。
@@ -131,6 +132,7 @@
 | L05 | 上下文管理、消息裁剪与摘要 | 学习功能验收通过；用户验证输入观察、临时裁剪不删历史、摘要状态变化与事实修正、超 900 拦截；AI 源码、静态检查及假模型/内存 SQLite 检查通过。不可逆信息损失经纠正后，独立复述仍待确认 |
 | L06 | 流式输出 | 功能验收通过；已验证 Agent 状态更新、模型消息片段、普通 HTTP 流、SSE、错误结束与客户端断连；生产级协议兼容和重连仍待后续章节 |
 | L07 | 结构化输出 | 学习功能验收通过；用户验证正常输出、Fake 模型类型错误与重试、当前 DeepSeek 接口 providerStrategy 成功；AI 源码与静态检查通过。拒绝中间件已接入，真实拒绝未验证；独立迁移待检验 |
+| L08 | 工具与 Agent 循环 | 功能验收通过；用户验证工具 schema、直接调用、Agent 调用 ID 对应、未知订单和工具失败；AI 审查源码并运行 TypeScript 检查。模型在工具失败后重复调用三次的行为已观察，未设置调用次数限制；独立迁移待检验 |
 
 ### L02 已讨论和验证的内容
 
@@ -152,30 +154,31 @@
 - 参数尚未限制纯空白内容和长度；L07 Service 新增完整 result 学习日志，中间件仍打印完整系统提示词和消息。日志标签 `humanToken`、预算异常的“剩余”措辞及“最后一条消息”注释与当前总输入检查不一致，`laseMessage` 拼写仍保留；这些是后续维护项，不扩大本章业务修改范围。
 - `src/main.ts` 的 `bootstrap()` Promise 存在一项原有 ESLint 警告；关闭钩子注释仍将 `app.close()` 误写为 `app.clone()`，实际执行的 `app.enableShutdownHooks()` 正确。均不阻塞 L04 功能验收，尚未修改。
 - L07 当前 providerStrategy 成功只证明用户所用模型/接口的正常请求可用，不证明所有 DeepSeek 接口或严格约束均由供应商强制执行；LangChain 仍进行本地 schema 校验。真实 refusal、供应商不支持场景、错误到 HTTP 的映射均未验收。`describe` 是说明而非校验约束；当前 title/answer 允许空字符串，confidence 为模型自报数值而非准确率。
+- L08 的 `get_order_status` 只使用合成内存数据；未接入数据库、外部 API、用户授权或工具调用次数限制。工具异常会被 Agent 默认转换为错误 `ToolMessage`，模型可能自行重试；当前失败场景仅用临时 `DEMO-ERROR` 分支观察，生产错误分类、脱敏和重试策略尚未设计。`getMessageState` 当前不返回 `tool_calls`、工具名称、调用 ID 或 `ToolMessage.status`，调用轨迹需查看原始 Agent 结果。
 - L06 流式入口复用同一个 Agent，现会生成结构化 JSON 文本片段；尚未验收结构化流到前端展示和最终校验协议，不沿用 L06 的自然语言流验证结论。临时 `scripts/` 按用户要求排除本章验收和提交。
 
 这些事项不应一次全部变成当前任务；除非影响正在进行的学习或用户主动要求，否则按后续阶段展开。
 
-## 6. 当前唯一下一步：L08 工具与 Agent 循环——先定义一个只读查询工具
+## 6. 当前唯一下一步：L09 Runtime、Middleware 与上下文工程——先区分 state 和调用级 context
 
-**本轮目标**：由学习者使用 `tool()` 定义一个查询合成订单状态的工具，先直接调用工具，验证参数 schema 和返回值；接入 Agent 放在下一小步。
+**本轮目标**：由学习者在现有 Agent 上加入一个最小的 `contextSchema`，通过一次 `invoke` 传入调用级上下文，并在中间件或工具中观察它；同时确认该值不会像消息历史一样写入 checkpoint。
 
-**为什么现在学**：L07 学过最终输出 schema，也观察过内部 extract 工具；L08 把 schema 用在工具输入上，明确“模型提出调用、应用代码执行”的边界。
+**为什么现在学**：L08 已经证明工具参数由模型生成、工具代码在应用进程执行。下一步要区分持久化的 Agent state、只属于本次调用的 runtime context，以及由 NestJS 创建并复用的依赖实例，避免把用户或请求配置误放进消息历史。
 
 需要理解：
 
-- `tool(执行函数, { name, description, schema })` 把函数包装成模型可发现的工具；name/description 用于选择，schema 描述输入参数。
-- 工具参数由模型生成，执行代码运行在应用进程；工具 schema 与 responseFormat 的最终输出 schema 职责不同。
-- 工具返回数据后，Agent 可以再次调用模型形成最终回答；这称为 Agent 循环。L07 原生输出成功不代表已验证“业务工具加原生结构化输出”的兼容性。
+- `state` 是 Agent 执行中并可能被 checkpointer 保存的状态；当前 `messages` 属于 state。
+- `contextSchema` 描述一次调用携带的业务上下文，通常通过 `invoke` 的 `context` 传入，不应自动变成历史消息。
+- 中间件可以读取 `request.runtime.context`；工具函数也可以通过第二个 `runtime` 参数读取上下文，但工具 schema 仍只描述模型生成的业务参数。
 
 动手范围：
 
-1. 新建 `src/agents/tools/order-status.tool.ts`，定义 `get_order_status`；只接收必填非空字符串 `orderId`。
-2. 使用内置合成数据：`DEMO-001` 为已发货、`DEMO-002` 为待付款；未知编号返回明确的未找到结果。先不访问数据库或外部 API。
-3. 导出工具，通过工具自己的 `invoke({ orderId })` 分别观察已知、未知、类型错误的结果；不修改现有 Agent 的 `tools: []`。
-4. 工具单独可用后，再接入 `createAgent.tools`，观察调用参数、工具结果与最终回答；随后验证空结果和工具失败，不能只凭回答像正确就认定工具执行。
+1. 核对当前 `langchain` 版本的 `contextSchema` 和 `invoke` 类型，在 Agent 配置中定义一个最小字符串上下文字段。
+2. 在一次调用中显式传入 context，并在现有观察中间件或工具日志中打印该值；不要把它拼进用户消息。
+3. 用同一 `threadId` 做两次调用，分别传入不同 context，观察模型输入、消息历史和 checkpoint 中哪些值发生变化。
+4. 先不引入 Store、动态工具可见性或复杂依赖注入；若类型或供应商行为不明确，保留原始日志并记录边界。
 
-第一小步完成标准：已知编号得到对应状态，未知编号得到未找到；数字 orderId 被输入校验拒绝；可解释 name、description、schema 和执行函数各自的职责。全章后续还需 Agent 真实调用、调用 ID 对应关系、失败边界及模型兼容性验证。
+完成标准：能用自己的话区分 state 与 context；同一线程两次调用能观察到 context 按调用变化而消息历史仍按实际消息保存；源码和类型检查通过；未把 context 当作用户身份授权凭证。
 
 ## 7. 后续能力路线
 
@@ -198,7 +201,7 @@
 - 核心能力需要实践；多模态、沙箱等需在支持条件下做代表性进阶任务；特定云平台或所有供应商的逐一接入不作为必修门槛。
 - 官方依据见 [覆盖核验](docs/langchain-official-coverage.md)。开始新阶段、升级依赖、用户指出缺项及综合验收前，重新核对官方 TypeScript 索引与当前包类型，给新增核心主题安排章节和验收。
 - 具体方法、包名与参数先核对版本，明确当前库、供应商和平台的支持范围；不把最新官网能力直接认定为当前项目已经支持。
-- 当前唯一下一步以第 6 节为准；当前 L07 学习功能验收通过后转入 L08，新增高阶规划不会重置实际进度，未验收的熟练度仍保留在档案中。
+- 当前唯一下一步以第 6 节为准；当前 L08 学习功能验收通过后转入 L09，新增高阶规划不会重置实际进度，未验收的熟练度仍保留在档案中。
 
 ## 8. 每完成一个知识点，怎样更新本文件
 
@@ -361,7 +364,19 @@
 - 用户能否解释关键机制：基础部分已确认。用户能复述 responseFormat 与 HTTP 返回字段的关系，并指出 extract 是内部工具；把 structuredResponse 当“处理过程”、把历史仅当 human/ai 的表述已纠正，用户反馈理解。refusal 仅识别标准块的概念已讲解，独立复述与迁移仍待检验。
 - 遇到的问题及原因：schema 最初无 answer 导致正常回复变成结构化确认文本；用户补充 answer 并改为读取结构化结果。Fake 模型被切换成 providerStrategy 后返回 undefined；AI 最初错误建议增加 structuredResponse 属性，随后通过实现核对纠正：Agent 原生路径绑定请求选项并解析 AI 消息文本，不调用 Fake 模型的 withStructuredOutput。此前“结构化必然额外调用一次模型”的说法也不准确，次数取决于工具循环、重试和摘要。
 - 尚未解决的问题：真实拒绝、供应商能力不足、失败后 HTTP 映射、结构化流、精确预算及独立迁移未验收；完整 result 日志、空字符串约束和描述笔误作为维护边界保留，不替学习者改业务代码。
-- 下一步及推荐理由：L08，先定义和直接验证一个只读合成订单查询工具，再接入 Agent；用已学 schema 区分工具输入契约与最终输出契约。
+- 下一步及推荐理由：L08 已完成，转入 L09；先用最小 `contextSchema` 区分持久化 state 与调用级 runtime context，避免把请求配置误放进消息历史。
+
+### L08 完成：只读工具、Agent 循环与失败边界
+
+- 知识点编号与名称：L08 工具与 Agent 循环；功能验收通过，不等于已经具备生产级工具授权、幂等和重试策略。
+- 本次实现：新增 `src/agents/tools/order-status.tool.ts`，使用 `tool()` 定义 `get_order_status`；输入 schema 要求非空字符串 `orderId`；内置 `DEMO-001`（已发货）、`DEMO-002`（待付款）和未知订单结果。`src/agents/agents.service.ts` 将工具加入 `createAgent.tools`，保留原有 `providerStrategy` 结构化输出。
+- 涉及文件：`src/agents/tools/order-status.tool.ts`、`src/agents/agents.service.ts`、本档案、路线、[L08 阶段笔记](docs/learning/L08-tools-and-agent-loop.md)和学习索引；用户临时 `scripts/`、`.vscode/settings.json` 未混入本章提交。
+- 验证方式与执行者：用户用工具自己的 `.invoke()` 验证已知订单、未知订单和数字输入；通过接口验证 Agent 调用工具后继续生成结构化回答；通过原始 `result` 检查 `AIMessage.tool_calls[].id` 与 `ToolMessage.tool_call_id` 的对应关系；用全新线程复测未知订单只调用一次；临时 `DEMO-ERROR` 分支验证工具异常反馈和模型重试。AI 审查最新源码并运行 `pnpm exec tsc --noEmit --incremental false`。
+- 验证结果与证据：已知订单返回对应状态，未知订单返回 `found: false`，数字参数被 schema 拒绝；正常 Agent 结果包含工具调用、工具结果及最终 `structuredResponse`。失败场景中三个不同调用 ID 均对应错误工具消息，模型在三次失败后停止并返回排错类结构化回答。类型检查无输出且退出码为 0。真实模型和 HTTP 行为依据用户手动验证；AI 未独立重新调用付费模型。
+- 用户能否解释关键机制：已确认基础机制。用户能够说明工具 schema 与最终 `responseFormat` 的区别，理解模型提出调用、应用执行工具、工具结果回到模型的循环，并能用标准调用 ID 关联 AI 请求与 ToolMessage。工具失败后的模型重试边界已通过原始日志观察；独立迁移到异步/有副作用工具仍待检验。
+- 遇到的问题及原因：执行函数最初为空；`DEMO-002` 初始状态写错为“未发货”；`getMessageState` 只返回简化字段导致看不到工具元数据；早期日志出现两次工具调用，使用全新线程复测后确认不是稳定重复。工具失败时默认错误消息包含“Please fix your mistakes”，模型因此自行重试。
+- 尚未解决的问题：工具仍是合成内存数据；没有用户授权、工具调用次数限制、错误脱敏、幂等或生产重试策略；最终回答可能臆测失败原因；历史查询没有返回完整工具轨迹。临时 `DEMO-ERROR` 抛错分支按用户要求保留为注释，不参与正常执行。
+- 下一步及推荐理由：L09，先加入最小 `contextSchema`，通过一次 `invoke` 传入调用级 context，并观察它与持久化 state、消息历史的区别；这是理解运行时依赖注入和动态工具控制的前置。
 
 ## 10. 给新会话的启动提示
 

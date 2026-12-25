@@ -19,8 +19,9 @@
 | [L06 流式输出](L06-streaming.md) | 随本文一起提交的快照 | 功能验收通过；已覆盖 updates、messages、普通 HTTP 流、SSE、错误和断连 |
 | [L07 结构化输出资料核对](L07-00-structured-output-research.md) | 随本章完成快照提交 | 准备期核对，含最终勘误 |
 | [L07 结构化输出](L07-structured-output.md) | 随本文一起提交的快照 | 学习功能验收通过；真实拒绝未验证 |
+| [L08 工具与 Agent 循环](L08-tools-and-agent-loop.md) | 随本文一起提交的快照 | 功能验收通过；已覆盖直接调用、Agent 闭环、调用 ID、未找到和工具失败 |
 
-当前下一步：L08，先定义并直接验证一个只读业务工具。L07 真实供应商结果依据用户反馈；AI 静态及本地合成检查单独记录，不据此认定独立迁移已熟练。
+当前下一步：L09，先用最小 `contextSchema` 和一次 `invoke` 的 `context` 区分持久化 state 与调用级 runtime context。L08 的真实供应商工具轨迹依据用户反馈；AI 静态检查单独记录，不据此认定独立迁移已熟练。
 
 ## 怎样查看代码与笔记
 

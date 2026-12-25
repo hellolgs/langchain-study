@@ -17,6 +17,7 @@ import {
   messageMiddleware,
   messageSummarizationMiddleware,
 } from './langchainMiddleware/message-middleware';
+import { get_order_status } from './tools/order-status.tool';
 import z from 'zod';
 interface MessageValue {
   messages?: BaseMessage[];
@@ -40,7 +41,7 @@ export class AgentsService implements OnModuleDestroy {
     return createAgent({
       model: this.llmService.getModel(),
       systemPrompt: _SysMessage,
-      tools: [],
+      tools: [get_order_status],
       checkpointer: this.checkpointer,
       responseFormat: providerStrategy(schema_1),
       middleware: [
